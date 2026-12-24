@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { PaperStyleId } from '../data/gifts';
+import { isMobileDevice } from './perf';
 
 export interface PaperTextureSet {
   map: THREE.CanvasTexture;
@@ -25,7 +26,7 @@ function finalizeTexture(canvas: HTMLCanvasElement, isColor = true) {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = isMobileDevice() ? 1 : 4;
   tex.needsUpdate = true;
   return tex;
 }
@@ -369,7 +370,7 @@ export function getGiftTagTexture(
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.flipY = false;
-  tex.anisotropy = 4;
+  tex.anisotropy = isMobileDevice() ? 1 : 4;
   tex.needsUpdate = true;
   tagCache.set(key, tex);
   return tex;

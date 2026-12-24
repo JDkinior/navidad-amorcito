@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useEffect, useState } from 'react';
+import React, { useMemo, useRef, useEffect } from 'react';
 import { useFrame, ThreeEvent } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
@@ -7,12 +7,7 @@ import { getGlowSpriteTexture } from '../utils/textures';
 import { holidayAudio } from '../utils/audio';
 import { assetUrl, DRACO_PATH } from '../utils/assets';
 
-interface SnowRipple {
-  id: number;
-  x: number;
-  z: number;
-  age: number;
-}
+const RIPPLE_POOL_SIZE = 4;
 
 /** Enchanted starry night sky dome — clickable to launch a shooting star! */
 function EnchantedSky() {
@@ -30,7 +25,7 @@ function EnchantedSky() {
   }, [shootingStarPulse]);
 
   const starsGeo = useMemo(() => {
-    const count = 480;
+    const count = 360;
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       const r = 24 + Math.random() * 14;
@@ -82,7 +77,6 @@ function EnchantedSky() {
           float backMask = smoothstep(0.25, -0.45, dir.z);
           col += (vec3(0.14, 0.74, 0.58) * band1 * 0.30 + vec3(0.46, 0.38, 0.84) * band2 * 0.18) * backMask;
 
-          // Crisp twinkling starfield baked right into the sky dome (never hidden by fog!)
           vec3 grid = dir * 130.0;
           vec3 cell = floor(grid);
           vec3 f = fract(grid) - 0.5;
@@ -146,14 +140,14 @@ function EnchantedSky() {
           triggerShootingStar();
         }}
       >
-        <sphereGeometry args={[42, 32, 24]} />
+        <sphereGeometry args={[42, 24, 18]} />
         <shaderMaterial ref={auroraMatRef} args={[skyShader]} />
       </mesh>
       <points geometry={starsGeo}>
         <pointsMaterial
           map={glowTex}
           color="#fff6dd"
-          size={0.72}
+          size={0.74}
           transparent
           opacity={0.98}
           fog={false}
@@ -161,9 +155,8 @@ function EnchantedSky() {
           depthWrite={false}
         />
       </points>
-      {/* Interactive Shooting Star */}
       <mesh ref={starRef} visible={false}>
-        <sphereGeometry args={[0.16, 12, 12]} />
+        <sphereGeometry args={[0.16, 10, 10]} />
         <meshBasicMaterial color="#fff8d6" toneMapped={false} />
       </mesh>
       <mesh ref={starTrailRef} visible={false} rotation={[0, 0, -1.24]}>
@@ -187,7 +180,7 @@ function LampFireflies() {
   const ptsRef = useRef<THREE.Points>(null);
   const activeRef = useRef(false);
   const ageRef = useRef(0);
-  const count = 28;
+  const count = 24;
   const velsRef = useRef<Float32Array>(new Float32Array(count * 3));
 
   const geo = useMemo(() => {
@@ -252,7 +245,14 @@ export function Environments() {
   const lampBoostRef = useRef(0);
   const lampBurstPulse = useGiftStore((s) => s.lampBurstPulse);
   const triggerLampBurst = useGiftStore((s) => s.triggerLampBurst);
-  const [ripples, setRipples] = useState<SnowRipple[]>([]);
+  const glowTex = useMemo(() => getGlowSpriteTexture(), []);
+
+  // Zero-re-render fixed pool of snow tap ripples
+  const rippleMeshesRef = useRef<Array<THREE.Mesh | null>>([]);
+  const rippleStateRef = useRef(
+    Array.from({ length: RIPPLE_POOL_SIZE }, () => ({ active: false, age: 0 })),
+  );
+  const rippleCursorRef = useRef(0);
 
   useEffect(() => {
     if (lampBurstPulse > 0) {
@@ -265,11 +265,12 @@ export function Environments() {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
         const isFoliage = mesh.name.includes('Pines');
-        mesh.receiveShadow = !mesh.name.includes('SnowGround') ? !isFoliage : true;
-        mesh.castShadow = !mesh.name.includes('SnowGround') && !isFoliage;
+        const isGround = mesh.name.includes('SnowGround');
+        mesh.receiveShadow = isGround;
+        mesh.castShadow = !isGround && !isFoliage && !mesh.name.includes('LampGlow');
+
         const mat = mesh.material as THREE.MeshStandardMaterial;
         if (isFoliage && mat) {
-          // Smooth upward-biased normals eliminate harsh dark vertical splits on alpha pine cards!
           const geo = mesh.geometry;
           const nAttr = geo.attributes.normal as THREE.BufferAttribute | undefined;
           if (nAttr) {
@@ -281,20 +282,33 @@ export function Environments() {
             }
             nAttr.needsUpdate = true;
           }
-          mat.alphaTest = 0.42;
-          mat.transparent = false;
-          mat.depthWrite = true;
-          mat.side = THREE.DoubleSide;
-          mat.roughness = 0.90;
-          mat.emissive = new THREE.Color('#182a2c');
-          mat.emissiveIntensity = 0.14;
-          mat.onBeforeCompile = (shader) => {
+          const lambert = new THREE.MeshLambertMaterial({
+            map: mat.map ?? null,
+            color: mat.color ? mat.color.clone() : new THREE.Color('#ffffff'),
+            alphaTest: 0.42,
+            transparent: false,
+            depthWrite: true,
+            side: THREE.DoubleSide,
+            emissive: new THREE.Color('#182a2c'),
+            emissiveIntensity: 0.14,
+          });
+          lambert.onBeforeCompile = (shader) => {
             shader.fragmentShader = shader.fragmentShader.replace(
               '#include <normal_fragment_begin>',
               '#include <normal_fragment_begin>\nnormal = normalize(vNormal);',
             );
           };
-          mat.needsUpdate = true;
+          lambert.customProgramCacheKey = () => 'forest-pine-lambert-v1';
+          lambert.needsUpdate = true;
+          mesh.material = lambert;
+          return;
+        }
+        if (isGround && mat) {
+          mesh.material = new THREE.MeshLambertMaterial({
+            color: mat.color ? mat.color.clone() : new THREE.Color('#cfdcf0'),
+            map: mat.map ?? null,
+          });
+          return;
         }
         if (mesh.name.includes('LampGlow') && mat) {
           mat.toneMapped = false;
@@ -310,14 +324,23 @@ export function Environments() {
       lampBoostRef.current = Math.max(0, lampBoostRef.current - dt * 0.7);
     }
     if (lampLightRef.current) {
-      lampLightRef.current.intensity = 6.2 + Math.sin(t * 2.5) * 0.4 + lampBoostRef.current * 5.0;
+      lampLightRef.current.intensity = 6.5 + Math.sin(t * 2.5) * 0.4 + lampBoostRef.current * 5.0;
     }
-    if (ripples.length > 0) {
-      setRipples((prev) =>
-        prev
-          .map((r) => ({ ...r, age: r.age + dt }))
-          .filter((r) => r.age < 1.1),
-      );
+    const states = rippleStateRef.current;
+    for (let i = 0; i < RIPPLE_POOL_SIZE; i++) {
+      const s = states[i];
+      if (!s.active) continue;
+      s.age += dt;
+      const m = rippleMeshesRef.current[i];
+      if (!m) continue;
+      if (s.age >= 1.1) {
+        s.active = false;
+        m.visible = false;
+      } else {
+        m.visible = true;
+        m.scale.setScalar(0.25 + s.age * 1.4);
+        (m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (1 - s.age / 1.1) * 0.65);
+      }
     }
   });
 
@@ -332,8 +355,17 @@ export function Environments() {
       e.stopPropagation();
       holidayAudio.unlock();
       holidayAudio.playSelectChime();
-      const pt = e.point;
-      setRipples((prev) => [...prev.slice(-4), { id: Date.now() + Math.random(), x: pt.x, z: pt.z, age: 0 }]);
+      const idx = rippleCursorRef.current % RIPPLE_POOL_SIZE;
+      rippleCursorRef.current += 1;
+      const st = rippleStateRef.current[idx];
+      st.active = true;
+      st.age = 0;
+      const m = rippleMeshesRef.current[idx];
+      if (m) {
+        m.position.set(e.point.x, 0.03, e.point.z);
+        m.visible = true;
+        m.scale.setScalar(0.25);
+      }
     }
   };
 
@@ -343,39 +375,60 @@ export function Environments() {
       <primitive object={forestGltf.scene} onClick={handleForestClick} />
       <LampFireflies />
 
-      {/* Glowing golden ripples when tapping the snow */}
-      {ripples.map((r) => (
+      {/* Ref-driven pooled ripples when tapping the snow (0 React re-renders) */}
+      {Array.from({ length: RIPPLE_POOL_SIZE }).map((_, i) => (
         <mesh
-          key={r.id}
-          position={[r.x, 0.03, r.z]}
+          key={i}
+          ref={(el) => {
+            rippleMeshesRef.current[i] = el;
+          }}
+          visible={false}
           rotation={[-Math.PI / 2, 0, 0]}
-          scale={0.25 + r.age * 1.4}
         >
-          <ringGeometry args={[0.35, 0.46, 32]} />
+          <ringGeometry args={[0.35, 0.46, 28]} />
           <meshBasicMaterial
             color="#ffe599"
             transparent
-            opacity={Math.max(0, (1 - r.age / 1.1) * 0.65)}
+            opacity={0}
             blending={THREE.AdditiveBlending}
             depthWrite={false}
           />
         </mesh>
       ))}
 
-      {/* Vintage fairy lamp post warm glow */}
+      {/* Zero-cost additive warm ground glow pools for the small lanterns (replaces 2 pointLights) */}
+      <mesh position={[1.68, 0.025, -1.38]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[2.5, 2.5]} />
+        <meshBasicMaterial
+          map={glowTex}
+          color="#ffc872"
+          transparent
+          opacity={0.42}
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+        />
+      </mesh>
+      <mesh position={[-1.52, 0.025, -0.92]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[2.3, 2.3]} />
+        <meshBasicMaterial
+          map={glowTex}
+          color="#ffc872"
+          transparent
+          opacity={0.38}
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+        />
+      </mesh>
+
+      {/* Main vintage fairy lamp post warm glow */}
       <pointLight
         ref={lampLightRef}
         position={[-1.65, 2.95, -2.25]}
         color="#ffd47e"
-        intensity={6.2}
+        intensity={6.5}
         distance={9.5}
         decay={1.55}
       />
-      {/* Ground fairy lanterns warm pools */}
-      <pointLight position={[1.68, 0.25, -1.38]} color="#ffc872" intensity={2.0} distance={4.2} decay={1.9} />
-      <pointLight position={[-1.52, 0.25, -0.92]} color="#ffc872" intensity={1.8} distance={3.8} decay={1.9} />
-      {/* Moonlight silver-blue rim */}
-      <directionalLight position={[3.2, 6.2, -5.8]} color="#b4d6ff" intensity={1.65} />
     </group>
   );
 }

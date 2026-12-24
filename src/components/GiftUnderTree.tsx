@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import type { GiftItem } from '../data/gifts';
 import { getGiftTagTexture, getPaperTextures } from '../utils/textures';
 import { assetUrl, DRACO_PATH } from '../utils/assets';
+import { isMobileDevice } from '../utils/perf';
 
 interface GiftUnderTreeProps {
   gift: GiftItem;
@@ -30,18 +31,21 @@ export function GiftUnderTree({ gift, isOpened, isHidden, onSelect }: GiftUnderT
   );
 
   // Clone GLB scenes so each gift gets its own independent materials
+  const isMobile = isMobileDevice();
   const baseScene = useMemo(() => {
     const clone = baseGltf.scene.clone(true);
     clone.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) {
         const m = o as THREE.Mesh;
-        m.castShadow = true;
+        m.castShadow = !m.name.includes('Liner');
         m.receiveShadow = true;
         if (m.name.includes('Liner')) {
           m.material = new THREE.MeshStandardMaterial({
             color: '#e0ba67',
             roughness: 0.52,
             metalness: 0.35,
+            emissive: isOpened ? '#ffd27a' : '#000000',
+            emissiveIntensity: isOpened ? 0.72 : 0,
           });
         } else {
           m.material = isOpened
@@ -53,7 +57,7 @@ export function GiftUnderTree({ gift, isOpened, isHidden, onSelect }: GiftUnderT
             : new THREE.MeshStandardMaterial({
                 map: paper.map,
                 roughnessMap: paper.roughnessMap,
-                bumpMap: paper.bumpMap,
+                bumpMap: isMobile ? null : paper.bumpMap,
                 bumpScale: 0.015,
                 roughness: 0.82,
                 metalness: 0.22,
@@ -62,14 +66,14 @@ export function GiftUnderTree({ gift, isOpened, isHidden, onSelect }: GiftUnderT
       }
     });
     return clone;
-  }, [baseGltf, isOpened, gift.boxColor, paper]);
+  }, [baseGltf, isOpened, gift.boxColor, paper, isMobile]);
 
   const lidScene = useMemo(() => {
     const clone = lidGltf.scene.clone(true);
     clone.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) {
         const m = o as THREE.Mesh;
-        m.castShadow = true;
+        m.castShadow = !isMobile;
         m.receiveShadow = true;
         m.material = isOpened
           ? new THREE.MeshStandardMaterial({
@@ -80,7 +84,7 @@ export function GiftUnderTree({ gift, isOpened, isHidden, onSelect }: GiftUnderT
           : new THREE.MeshStandardMaterial({
               map: paper.map,
               roughnessMap: paper.roughnessMap,
-              bumpMap: paper.bumpMap,
+              bumpMap: isMobile ? null : paper.bumpMap,
               bumpScale: 0.015,
               roughness: 0.82,
               metalness: 0.22,
@@ -88,14 +92,14 @@ export function GiftUnderTree({ gift, isOpened, isHidden, onSelect }: GiftUnderT
       }
     });
     return clone;
-  }, [lidGltf, isOpened, gift.boxColor, paper]);
+  }, [lidGltf, isOpened, gift.boxColor, paper, isMobile]);
 
   const bowScene = useMemo(() => {
     const clone = bowGltf.scene.clone(true);
     clone.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) {
         const m = o as THREE.Mesh;
-        m.castShadow = true;
+        m.castShadow = false;
         m.material = new THREE.MeshStandardMaterial({
           color: gift.ribbonColor,
           roughness: 0.28,
@@ -180,11 +184,11 @@ export function GiftUnderTree({ gift, isOpened, isHidden, onSelect }: GiftUnderT
       {!isOpened && (
         <group>
           {/* Crossed ribbon straps */}
-          <mesh position={[0, 0.37, 0]} castShadow>
+          <mesh position={[0, 0.37, 0]}>
             <boxGeometry args={[0.14, 0.74, 1.09]} />
             <meshStandardMaterial color={gift.ribbonColor} roughness={0.28} metalness={0.48} />
           </mesh>
-          <mesh position={[0, 0.37, 0]} castShadow>
+          <mesh position={[0, 0.37, 0]}>
             <boxGeometry args={[1.09, 0.74, 0.14]} />
             <meshStandardMaterial color={gift.ribbonColor} roughness={0.28} metalness={0.48} />
           </mesh>
@@ -199,10 +203,7 @@ export function GiftUnderTree({ gift, isOpened, isHidden, onSelect }: GiftUnderT
         </group>
       )}
 
-      {/* Soft warm glow inside opened gift */}
-      {isOpened && (
-        <pointLight position={[0, 0.55, 0]} color="#ffd98a" intensity={0.9} distance={1.8} decay={2} />
-      )}
+      {/* Inner warm glow handled via emissive Liner material (0 extra dynamic lights!) */}
 
       {/* Subtle golden fairy ring under the gift */}
       <mesh ref={ringRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]}>

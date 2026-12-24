@@ -44,6 +44,29 @@ body,
   z-index: 1;
 }
 
+.scene-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0) 48%, rgba(4, 8, 20, 0.56) 100%);
+}
+
+.perf-pill {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 10px) + 52px);
+  left: 12px;
+  z-index: 50;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(10, 14, 24, 0.78);
+  border: 1px solid rgba(255, 224, 150, 0.3);
+  color: #ffe8ad;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  pointer-events: none;
+}
+
 /* HUD overlay sits transparently over the 3D scene */
 .hud-layer {
   position: absolute;

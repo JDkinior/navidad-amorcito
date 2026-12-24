@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
@@ -20,12 +20,8 @@ interface ScrapParticle {
   maxLife: number;
 }
 
-interface SoundRing {
-  id: number;
-  age: number;
-}
-
 const SPARK_COUNT = 130;
+const SOUND_RING_POOL = 4;
 const MASK_SIZE = 512;
 
 export function InteractiveGiftStage({ gift }: InteractiveGiftStageProps) {
@@ -60,7 +56,22 @@ export function InteractiveGiftStage({ gift }: InteractiveGiftStageProps) {
   const scrapsGroupRef = useRef<THREE.Group>(null);
   const sparksRef = useRef<THREE.Points>(null);
 
-  const [soundRings, setSoundRings] = useState<SoundRing[]>([]);
+  const ringMeshesRef = useRef<Array<THREE.Mesh | null>>([]);
+  const ringStateRef = useRef(
+    Array.from({ length: SOUND_RING_POOL }, () => ({ active: false, age: 0 })),
+  );
+  const ringCursorRef = useRef(0);
+  const spawnSoundRing = () => {
+    const idx = ringCursorRef.current % SOUND_RING_POOL;
+    ringCursorRef.current += 1;
+    ringStateRef.current[idx].active = true;
+    ringStateRef.current[idx].age = 0;
+    const m = ringMeshesRef.current[idx];
+    if (m) {
+      m.visible = true;
+      m.scale.setScalar(0.75);
+    }
+  };
   const scrapsRef = useRef<ScrapParticle[]>([]);
   const sparkVelRef = useRef<Float32Array>(new Float32Array(SPARK_COUNT * 3));
   const sparkActiveRef = useRef(false);
@@ -319,7 +330,7 @@ export function InteractiveGiftStage({ gift }: InteractiveGiftStageProps) {
   useEffect(() => {
     if (shakePulse > 0) {
       shakeImpulseRef.current = 1.0;
-      setSoundRings((prev) => [...prev.slice(-3), { id: Date.now() + Math.random(), age: 0 }]);
+      spawnSoundRing();
     }
   }, [shakePulse]);
 
@@ -652,8 +663,21 @@ export function InteractiveGiftStage({ gift }: InteractiveGiftStageProps) {
       beamRef.current.visible = mat.uniforms.uOpacity.value > 0.01;
     }
 
-    if (soundRings.length > 0) {
-      setSoundRings((prev) => prev.map((r) => ({ ...r, age: r.age + dt })).filter((r) => r.age < 0.75));
+    const rings = ringStateRef.current;
+    for (let i = 0; i < SOUND_RING_POOL; i++) {
+      const r = rings[i];
+      if (!r.active) continue;
+      r.age += dt;
+      const m = ringMeshesRef.current[i];
+      if (!m) continue;
+      if (r.age >= 0.75) {
+        r.active = false;
+        m.visible = false;
+      } else {
+        m.visible = true;
+        m.scale.setScalar(0.75 + r.age * 2.2);
+        (m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (1 - r.age / 0.75) * 0.75);
+      }
     }
 
     // Update flying paper scraps
@@ -703,10 +727,8 @@ export function InteractiveGiftStage({ gift }: InteractiveGiftStageProps) {
 
   return (
     <group ref={rootRef} position={[0, 1.02, 3.1]}>
-      {/* Warm studio spotlight rig */}
-      <pointLight position={[1.4, 2.3, 2.2]} color="#fff0d4" intensity={5.4} distance={8.5} decay={1.55} />
-      <pointLight position={[-1.8, 1.1, 1.4]} color="#a3caff" intensity={2.6} distance={6.5} decay={1.8} />
-      <pointLight position={[0, 2.0, -1.6]} color="#ffd47f" intensity={3.4} distance={6.5} decay={1.75} />
+      {/* Single consolidated warm studio key light (replaces 3 separate pointLights) */}
+      <pointLight position={[1.2, 2.2, 2.0]} color="#fff2d8" intensity={6.2} distance={8.5} decay={1.5} />
 
       <group ref={boxWrapRef} scale={heroScale}>
         {/* Rigid inner box */}
@@ -748,14 +770,21 @@ export function InteractiveGiftStage({ gift }: InteractiveGiftStageProps) {
           <primitive object={tagScene} />
         </group>
 
-        {/* 3D Soundwave ripple rings emitted while physically shaking! */}
-        {soundRings.map((r) => (
-          <mesh key={r.id} position={[0, 0.42, 0]} scale={0.75 + r.age * 2.2}>
-            <ringGeometry args={[0.68, 0.74, 36]} />
+        {/* 3D Soundwave ripple rings pool (0 React re-renders during shake!) */}
+        {Array.from({ length: SOUND_RING_POOL }).map((_, i) => (
+          <mesh
+            key={i}
+            ref={(el) => {
+              ringMeshesRef.current[i] = el;
+            }}
+            position={[0, 0.42, 0]}
+            visible={false}
+          >
+            <ringGeometry args={[0.68, 0.74, 28]} />
             <meshBasicMaterial
               color="#ffe599"
               transparent
-              opacity={Math.max(0, (1 - r.age / 0.75) * 0.75)}
+              opacity={0}
               side={THREE.DoubleSide}
               blending={THREE.AdditiveBlending}
               depthWrite={false}
@@ -768,14 +797,16 @@ export function InteractiveGiftStage({ gift }: InteractiveGiftStageProps) {
           <primitive object={itemScene} />
         </group>
 
-        {/* Inner warm glow linking seamlessly with the rising light beam */}
-        <pointLight
-          position={[0, 0.48, 0]}
-          color="#ffd988"
-          intensity={lidOpened ? 2.2 : 0}
-          distance={2.2}
-          decay={2}
-        />
+        {/* Inner warm glow mounted only once the box is opened */}
+        {lidOpened && (
+          <pointLight
+            position={[0, 0.48, 0]}
+            color="#ffd988"
+            intensity={2.4}
+            distance={2.2}
+            decay={2}
+          />
+        )}
 
         {/* Soft radial/vertical feathered golden light beam starting cleanly at the box rim (y=0.70) */}
         <mesh ref={beamRef} position={[0, 1.44, 0]} visible={false}>

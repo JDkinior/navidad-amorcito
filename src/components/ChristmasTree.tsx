@@ -24,7 +24,8 @@ export function ChristmasTree() {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
         const isFoliage = mesh.name.includes('Foliage');
-        mesh.castShadow = !mesh.name.includes('Skirt') && !mesh.name.includes('FairyLights') && !isFoliage;
+        const isTrunk = mesh.name.includes('Trunk');
+        mesh.castShadow = isTrunk;
         mesh.receiveShadow = !isFoliage;
 
         const mat = mesh.material as THREE.MeshStandardMaterial;
@@ -41,20 +42,28 @@ export function ChristmasTree() {
             }
             nAttr.needsUpdate = true;
           }
-          mat.alphaTest = 0.42;
-          mat.transparent = false;
-          mat.depthWrite = true;
-          mat.side = THREE.DoubleSide;
-          mat.roughness = 0.88;
-          mat.emissive = new THREE.Color('#102619');
-          mat.emissiveIntensity = 0.14;
-          mat.onBeforeCompile = (shader) => {
+
+          // MeshLambertMaterial is ~3x faster per fragment than PBR on overlapping alphaTest needles!
+          const lambert = new THREE.MeshLambertMaterial({
+            map: mat.map ?? null,
+            color: mat.color ? mat.color.clone() : new THREE.Color('#ffffff'),
+            alphaTest: 0.42,
+            transparent: false,
+            depthWrite: true,
+            side: THREE.DoubleSide,
+            emissive: new THREE.Color('#102619'),
+            emissiveIntensity: 0.16,
+          });
+          lambert.onBeforeCompile = (shader) => {
             shader.fragmentShader = shader.fragmentShader.replace(
               '#include <normal_fragment_begin>',
               '#include <normal_fragment_begin>\nnormal = normalize(vNormal);',
             );
           };
-          mat.needsUpdate = true;
+          lambert.customProgramCacheKey = () => 'pine-foliage-lambert-v1';
+          lambert.needsUpdate = true;
+          mesh.material = lambert;
+          return;
         }
         if (mesh.name.includes('FairyLights') && mat) {
           mat.toneMapped = false;
@@ -84,7 +93,7 @@ export function ChristmasTree() {
       starMatRef.current.emissiveIntensity = 4.0 + Math.sin(t * 1.8) * 0.8 + boost * 5.2;
     }
     if (lightRef.current) {
-      lightRef.current.intensity = 2.0 + Math.sin(t * 2.2) * 0.35 + boost * 2.4;
+      lightRef.current.intensity = 3.0 + Math.sin(t * 2.2) * 0.4 + boost * 2.8;
     }
   });
 
@@ -99,17 +108,15 @@ export function ChristmasTree() {
       }}
     >
       <primitive object={gltf.scene} />
+      {/* Single consolidated warm central glow (replaces 4 separate pointLights) */}
       <pointLight
         ref={lightRef}
-        position={[0, 1.55, 1.65]}
+        position={[0, 1.55, 1.35]}
         color="#ffd690"
-        intensity={2.0}
-        distance={6.8}
-        decay={1.65}
+        intensity={3.0}
+        distance={7.5}
+        decay={1.55}
       />
-      <pointLight position={[-1.4, 1.25, 0.9]} color="#ffcf82" intensity={1.15} distance={5.2} decay={1.8} />
-      <pointLight position={[1.4, 1.25, 0.9]} color="#ffdca0" intensity={1.15} distance={5.2} decay={1.8} />
-      <pointLight position={[0, 2.95, 0.15]} color="#ffe599" intensity={2.2} distance={4.2} decay={1.9} />
     </group>
   );
 }

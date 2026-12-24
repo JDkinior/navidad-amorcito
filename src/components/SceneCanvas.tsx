@@ -1,7 +1,7 @@
-import React, { Suspense, useRef } from 'react';
+import React, { Suspense, useCallback, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Environment, Html, OrbitControls, useProgress } from '@react-three/drei';
-import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
+import { Environment, Html, Lightformer, OrbitControls, useProgress } from '@react-three/drei';
+import { Bloom, EffectComposer } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { GIFTS } from '../data/gifts';
@@ -12,6 +12,19 @@ import { SnowAndMagic } from './SnowAndMagic';
 import { GiftUnderTree } from './GiftUnderTree';
 import { InteractiveGiftStage } from './InteractiveGiftStage';
 import { holidayAudio } from '../utils/audio';
+import {
+  getQualityConfig,
+  isMobileDevice,
+  isPerfDebugEnabled,
+  type QualityConfig,
+  type QualityTier,
+} from '../utils/perf';
+
+interface PerfStats {
+  fps: number;
+  calls: number;
+  triangles: number;
+}
 
 function CameraRig({ controlsRef }: { controlsRef: React.RefObject<OrbitControlsImpl | null> }) {
   const { camera, size } = useThree();
@@ -53,6 +66,69 @@ function CameraRig({ controlsRef }: { controlsRef: React.RefObject<OrbitControls
   return null;
 }
 
+/**
+ * Invisible adaptive performance controller.
+ * Automatically lowers DPR / Bloom resolution (and disables EffectComposer as last resort)
+ * if a mid-range/older phone sustains low FPS, so it never feels laggy.
+ */
+function AdaptivePerformance({
+  quality,
+  onStepDown,
+  onStats,
+  debug,
+}: {
+  quality: QualityConfig;
+  onStepDown: () => void;
+  onStats?: (s: PerfStats) => void;
+  debug: boolean;
+}) {
+  const { gl } = useThree();
+  const accumRef = useRef(0);
+  const framesRef = useRef(0);
+  const lowStreakRef = useRef(0);
+  const warmupRef = useRef(2.0); // skip initial shader compile frames
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.25);
+    if (warmupRef.current > 0) {
+      warmupRef.current -= dt;
+      return;
+    }
+    accumRef.current += dt;
+    framesRef.current += 1;
+
+    if (accumRef.current >= 1.5) {
+      const fps = Math.round(framesRef.current / accumRef.current);
+      if (debug && onStats) {
+        onStats({
+          fps,
+          calls: gl.info.render.calls,
+          triangles: gl.info.render.triangles,
+        });
+      }
+      if (quality.tier === 'balanced' && fps < 34) {
+        lowStreakRef.current += 1;
+        if (lowStreakRef.current >= 1) {
+          lowStreakRef.current = 0;
+          onStepDown();
+        }
+      } else if (quality.tier === 'lite' && quality.bloomEnabled && fps < 24) {
+        lowStreakRef.current += 1;
+        if (lowStreakRef.current >= 1) {
+          lowStreakRef.current = 0;
+          onStepDown();
+        }
+      } else {
+        lowStreakRef.current = 0;
+      }
+      accumRef.current = 0;
+      framesRef.current = 0;
+    }
+  });
+
+  return null;
+}
+
 function LoadingOverlay() {
   const { progress } = useProgress();
   return (
@@ -68,7 +144,17 @@ function LoadingOverlay() {
   );
 }
 
-function SceneContent() {
+function SceneContent({
+  quality,
+  onStepDown,
+  onStats,
+  debug,
+}: {
+  quality: QualityConfig;
+  onStepDown: () => void;
+  onStats: (s: PerfStats) => void;
+  debug: boolean;
+}) {
   const selectedGiftId = useGiftStore((s) => s.selectedGiftId);
   const openedIds = useGiftStore((s) => s.openedIds);
   const selectGift = useGiftStore((s) => s.selectGift);
@@ -87,28 +173,54 @@ function SceneContent() {
       <color attach="background" args={['#060d1e']} />
       <fog attach="fog" args={['#08142b', 9.0, 28]} />
 
-      <hemisphereLight args={['#9bc8ff', '#1e2c48', 0.78]} />
+      <hemisphereLight args={['#a9d0ff', '#1e2c48', 0.92]} />
       <directionalLight
         castShadow
         position={[3.8, 6.2, 5.2]}
-        intensity={1.25}
+        intensity={1.38}
         color="#dbeaff"
-        shadow-mapSize={[1024, 1024]}
+        shadow-mapSize={quality.shadowMapSize}
         shadow-camera-near={0.5}
         shadow-camera-far={18}
         shadow-camera-left={-4.5}
         shadow-camera-right={4.5}
         shadow-camera-top={5}
         shadow-camera-bottom={-1.5}
-        shadow-bias={-0.0005}
+        shadow-bias={-0.0006}
       />
 
-      <Environment preset="night" environmentIntensity={0.85} />
+      {/* Instant 64px procedural IBL (zero network HDR fetch, fast PMREM bake) */}
+      <Environment resolution={64} frames={1} environmentIntensity={0.85}>
+        <Lightformer
+          form="ring"
+          intensity={1.6}
+          color="#b4d6ff"
+          position={[3.2, 6.2, -5.8]}
+          scale={8}
+          target={[0, 1, 0]}
+        />
+        <Lightformer
+          form="circle"
+          intensity={2.2}
+          color="#ffd690"
+          position={[0, 2.2, 3.5]}
+          scale={5}
+          target={[0, 1, 0]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={0.9}
+          color="#6d8cb8"
+          position={[0, -3, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          scale={[16, 16, 1]}
+        />
+      </Environment>
 
       <Suspense fallback={<LoadingOverlay />}>
         <Environments />
         <ChristmasTree />
-        <SnowAndMagic />
+        <SnowAndMagic snowCount={quality.snowCount} dustCount={quality.dustCount} />
 
         <group>
           {GIFTS.map((gift) => (
@@ -139,24 +251,49 @@ function SceneContent() {
         maxAzimuthAngle={0.95}
       />
       <CameraRig controlsRef={controlsRef} />
+      <AdaptivePerformance quality={quality} onStepDown={onStepDown} onStats={onStats} debug={debug} />
 
-      <EffectComposer multisampling={0}>
-        <Bloom mipmapBlur luminanceThreshold={0.86} intensity={0.65} />
-        <Vignette offset={0.24} darkness={0.50} />
-      </EffectComposer>
+      {quality.bloomEnabled && (
+        <EffectComposer multisampling={0}>
+          <Bloom
+            mipmapBlur
+            luminanceThreshold={0.88}
+            intensity={0.62}
+            levels={quality.bloomLevels}
+            resolutionScale={quality.bloomScale}
+          />
+        </EffectComposer>
+      )}
     </>
   );
 }
 
 export function SceneCanvas() {
+  const isMobile = isMobileDevice();
+  const debug = isPerfDebugEnabled();
   const isPortrait =
     typeof window !== 'undefined' && window.innerWidth / Math.max(window.innerHeight, 1) < 0.85;
+
+  const [tier, setTier] = useState<QualityTier>(isMobile ? 'balanced' : 'high');
+  const [bloomEnabled, setBloomEnabled] = useState(true);
+  const [stats, setStats] = useState<PerfStats>({ fps: 0, calls: 0, triangles: 0 });
+
+  const quality = getQualityConfig(tier, bloomEnabled);
+
+  const handleStepDown = useCallback(() => {
+    setTier((curr) => {
+      if (curr === 'high') return 'balanced';
+      if (curr === 'balanced') return 'lite';
+      setBloomEnabled(false);
+      return curr;
+    });
+  }, []);
 
   return (
     <div className="canvas-shell">
       <Canvas
         shadows
-        dpr={[1, 2]}
+        dpr={quality.dpr}
         camera={{
           position: [0, 1.85, isPortrait ? 6.5 : 4.95],
           fov: isPortrait ? 50 : 42,
@@ -164,14 +301,28 @@ export function SceneCanvas() {
           far: 90,
         }}
         gl={{
-          antialias: true,
+          antialias: !isMobile,
           powerPreference: 'high-performance',
+          stencil: false,
+          depth: true,
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: 1.15,
         }}
       >
-        <SceneContent />
+        <SceneContent quality={quality} onStepDown={handleStepDown} onStats={setStats} debug={debug} />
       </Canvas>
+
+      {/* Zero-cost CSS vignette replacing the postprocessing Vignette pass */}
+      <div className="scene-vignette" aria-hidden="true" />
+
+      {/* Optional live telemetry pill — only visible with ?perf=1 */}
+      {debug && (
+        <div className="perf-pill">
+          {stats.fps} FPS · {quality.tier}
+          {!quality.bloomEnabled ? ' (no-bloom)' : ''} · DPR {quality.dpr.toFixed(2)} · {stats.calls} draws ·{' '}
+          {Math.round(stats.triangles / 1000)}k tris
+        </div>
+      )}
     </div>
   );
 }

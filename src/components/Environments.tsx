@@ -267,7 +267,7 @@ export function Environments() {
         const isFoliage = mesh.name.includes('Pines');
         const isGround = mesh.name.includes('SnowGround');
         mesh.receiveShadow = isGround;
-        mesh.castShadow = !isGround && !isFoliage && !mesh.name.includes('LampGlow');
+        mesh.castShadow = !isGround && !isFoliage && !mesh.name.includes('LampGlow') && !mesh.name.includes('Fence') && !mesh.name.includes('Snow');
 
         const mat = mesh.material as THREE.MeshStandardMaterial;
         if (isFoliage && mat) {

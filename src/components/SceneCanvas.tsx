@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Html, Lightformer, OrbitControls, useProgress } from '@react-three/drei';
 import { Bloom, EffectComposer } from '@react-three/postprocessing';
@@ -67,9 +67,38 @@ function CameraRig({ controlsRef }: { controlsRef: React.RefObject<OrbitControls
 }
 
 /**
+ * Static shadow-map caching: eliminates a full duplicate geometry + fragment shadow pass
+ * every single frame on mid/entry-level mobile GPUs (like ARM Mali-G57 in the Vivo Y21D)!
+ * Re-bakes only when gifts appear/disappear or open/close.
+ */
+function ShadowCacheController() {
+  const { gl } = useThree();
+  const selectedGiftId = useGiftStore((s) => s.selectedGiftId);
+  const openedCount = useGiftStore((s) => s.openedIds.length);
+  const stage = useGiftStore((s) => s.stage);
+
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
+    const t1 = window.setTimeout(() => {
+      gl.shadowMap.needsUpdate = true;
+    }, 350);
+    const t2 = window.setTimeout(() => {
+      gl.shadowMap.needsUpdate = true;
+    }, 1100);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [gl, selectedGiftId, openedCount, stage]);
+
+  return null;
+}
+
+/**
  * Invisible adaptive performance controller.
- * Automatically lowers DPR / Bloom resolution (and disables EffectComposer as last resort)
- * if a mid-range/older phone sustains low FPS, so it never feels laggy.
+ * Drops low-res Bloom resolution first (keeping main canvas DPR crisp!),
+ * and only disables EffectComposer as last resort (enabling native hardware MSAA!).
  */
 function AdaptivePerformance({
   quality,
@@ -85,8 +114,26 @@ function AdaptivePerformance({
   const { gl } = useThree();
   const accumRef = useRef(0);
   const framesRef = useRef(0);
-  const lowStreakRef = useRef(0);
-  const warmupRef = useRef(2.0); // skip initial shader compile frames
+  const warmupRef = useRef(2.0);
+  const lastCallsRef = useRef(0);
+  const lastTrisRef = useRef(0);
+
+  // Track peak draw/triangle count even when EffectComposer runs in priority 1
+  useEffect(() => {
+    if (!debug) return;
+    const orig = gl.render.bind(gl);
+    const wrapped: typeof gl.render = (scene, cam) => {
+      orig(scene, cam);
+      if (gl.info.render.triangles > 100) {
+        lastCallsRef.current = gl.info.render.calls;
+        lastTrisRef.current = gl.info.render.triangles;
+      }
+    };
+    gl.render = wrapped;
+    return () => {
+      gl.render = orig;
+    };
+  }, [gl, debug]);
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.25);
@@ -102,24 +149,14 @@ function AdaptivePerformance({
       if (debug && onStats) {
         onStats({
           fps,
-          calls: gl.info.render.calls,
-          triangles: gl.info.render.triangles,
+          calls: lastCallsRef.current || gl.info.render.calls,
+          triangles: lastTrisRef.current || gl.info.render.triangles,
         });
       }
-      if (quality.tier === 'balanced' && fps < 34) {
-        lowStreakRef.current += 1;
-        if (lowStreakRef.current >= 1) {
-          lowStreakRef.current = 0;
-          onStepDown();
-        }
+      if (quality.tier === 'balanced' && fps < 32) {
+        onStepDown();
       } else if (quality.tier === 'lite' && quality.bloomEnabled && fps < 24) {
-        lowStreakRef.current += 1;
-        if (lowStreakRef.current >= 1) {
-          lowStreakRef.current = 0;
-          onStepDown();
-        }
-      } else {
-        lowStreakRef.current = 0;
+        onStepDown();
       }
       accumRef.current = 0;
       framesRef.current = 0;
@@ -251,6 +288,7 @@ function SceneContent({
         maxAzimuthAngle={0.95}
       />
       <CameraRig controlsRef={controlsRef} />
+      <ShadowCacheController />
       <AdaptivePerformance quality={quality} onStepDown={onStepDown} onStats={onStats} debug={debug} />
 
       {quality.bloomEnabled && (
@@ -301,7 +339,8 @@ export function SceneCanvas() {
           far: 90,
         }}
         gl={{
-          antialias: !isMobile,
+          // Keeps native hardware TBDR MSAA ready (free when EffectComposer is off!)
+          antialias: true,
           powerPreference: 'high-performance',
           stencil: false,
           depth: true,
@@ -319,7 +358,7 @@ export function SceneCanvas() {
       {debug && (
         <div className="perf-pill">
           {stats.fps} FPS · {quality.tier}
-          {!quality.bloomEnabled ? ' (no-bloom)' : ''} · DPR {quality.dpr.toFixed(2)} · {stats.calls} draws ·{' '}
+          {!quality.bloomEnabled ? ' (MSAA)' : ''} · DPR {quality.dpr.toFixed(2)} · {stats.calls} draws ·{' '}
           {Math.round(stats.triangles / 1000)}k tris
         </div>
       )}

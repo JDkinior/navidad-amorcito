@@ -7,6 +7,11 @@ import { getGiftTagTexture, getPaperTextures } from '../utils/textures';
 import { assetUrl, DRACO_PATH } from '../utils/assets';
 import { isMobileDevice } from '../utils/perf';
 
+// Shared static geometries across all 6 gift boxes (fewer GPU buffer allocations)
+const SHARED_RIBBON_Z = new THREE.BoxGeometry(0.14, 0.74, 1.09);
+const SHARED_RIBBON_X = new THREE.BoxGeometry(1.09, 0.74, 0.14);
+const SHARED_RING_GEO = new THREE.RingGeometry(0.64, 0.76, 24);
+
 interface GiftUnderTreeProps {
   gift: GiftItem;
   isOpened: boolean;
@@ -184,12 +189,10 @@ export function GiftUnderTree({ gift, isOpened, isHidden, onSelect }: GiftUnderT
       {!isOpened && (
         <group>
           {/* Crossed ribbon straps */}
-          <mesh position={[0, 0.37, 0]}>
-            <boxGeometry args={[0.14, 0.74, 1.09]} />
+          <mesh position={[0, 0.37, 0]} geometry={SHARED_RIBBON_Z}>
             <meshStandardMaterial color={gift.ribbonColor} roughness={0.28} metalness={0.48} />
           </mesh>
-          <mesh position={[0, 0.37, 0]}>
-            <boxGeometry args={[1.09, 0.74, 0.14]} />
+          <mesh position={[0, 0.37, 0]} geometry={SHARED_RIBBON_X}>
             <meshStandardMaterial color={gift.ribbonColor} roughness={0.28} metalness={0.48} />
           </mesh>
           {/* Sculpted 3D Bow on top */}
@@ -206,8 +209,7 @@ export function GiftUnderTree({ gift, isOpened, isHidden, onSelect }: GiftUnderT
       {/* Inner warm glow handled via emissive Liner material (0 extra dynamic lights!) */}
 
       {/* Subtle golden fairy ring under the gift */}
-      <mesh ref={ringRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]}>
-        <ringGeometry args={[0.64, 0.76, 28]} />
+      <mesh ref={ringRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]} geometry={SHARED_RING_GEO}>
         <meshBasicMaterial
           color={gift.from === 'mom' ? '#ff9db0' : '#ffe091'}
           transparent

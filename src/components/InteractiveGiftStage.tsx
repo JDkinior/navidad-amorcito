@@ -287,7 +287,13 @@ export function InteractiveGiftStage({ gift }: InteractiveGiftStageProps) {
         if (m.name.includes('Sheer') || m.name.includes('Cap')) {
           const mat = (m.material as THREE.MeshStandardMaterial).clone();
           mat.transparent = true;
-          mat.opacity = m.name.includes('Cap') ? 0.45 : 0.62;
+          if (m.name.includes('Cap')) {
+            mat.opacity = 0.45;
+          } else {
+            mat.opacity = 0.52;
+            mat.side = THREE.DoubleSide;
+            mat.depthWrite = false;
+          }
           m.material = mat;
         }
       }

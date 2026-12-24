@@ -295,8 +295,17 @@ export function InteractiveGiftStage({ gift }: InteractiveGiftStageProps) {
         const m = o as THREE.Mesh;
         m.castShadow = true;
         m.receiveShadow = true;
+        const srcMat = m.material as THREE.MeshStandardMaterial;
+        const mat = srcMat.clone();
+        // Tame specular/clearcoat reflectivity so pastel & white gifts keep their true colors
+        if (mat.metalness < 0.5) {
+          mat.roughness = Math.max(mat.roughness, 0.44);
+          mat.envMapIntensity = 0.65;
+          if (mat instanceof THREE.MeshPhysicalMaterial) {
+            mat.clearcoat = Math.min(mat.clearcoat, 0.15);
+          }
+        }
         if (m.name.includes('Sheer') || m.name.includes('Cap')) {
-          const mat = (m.material as THREE.MeshStandardMaterial).clone();
           mat.transparent = true;
           if (m.name.includes('Cap')) {
             mat.opacity = 0.45;
@@ -305,8 +314,8 @@ export function InteractiveGiftStage({ gift }: InteractiveGiftStageProps) {
             mat.side = THREE.DoubleSide;
             mat.depthWrite = false;
           }
-          m.material = mat;
         }
+        m.material = mat;
       }
     });
     return c;
@@ -657,7 +666,7 @@ export function InteractiveGiftStage({ gift }: InteractiveGiftStageProps) {
       const mat = beamRef.current.material as THREE.ShaderMaterial;
       mat.uniforms.uOpacity.value = THREE.MathUtils.lerp(
         mat.uniforms.uOpacity.value,
-        lidOpened ? 0.36 + Math.sin(t * 2.6) * 0.05 : 0,
+        lidOpened ? 0.20 + Math.sin(t * 2.6) * 0.03 : 0,
         0.08,
       );
       beamRef.current.visible = mat.uniforms.uOpacity.value > 0.01;
@@ -727,8 +736,8 @@ export function InteractiveGiftStage({ gift }: InteractiveGiftStageProps) {
 
   return (
     <group ref={rootRef} position={[0, 1.02, 3.1]}>
-      {/* Single consolidated warm studio key light (replaces 3 separate pointLights) */}
-      <pointLight position={[1.2, 2.2, 2.0]} color="#fff2d8" intensity={6.2} distance={8.5} decay={1.5} />
+      {/* Single consolidated warm studio key light (balanced so light-colored gifts never blow out) */}
+      <pointLight position={[1.2, 2.2, 2.0]} color="#fff2d8" intensity={3.0} distance={8.5} decay={1.6} />
 
       <group ref={boxWrapRef} scale={heroScale}>
         {/* Rigid inner box */}
@@ -802,8 +811,8 @@ export function InteractiveGiftStage({ gift }: InteractiveGiftStageProps) {
           <pointLight
             position={[0, 0.48, 0]}
             color="#ffd988"
-            intensity={2.4}
-            distance={2.2}
+            intensity={1.1}
+            distance={2.0}
             decay={2}
           />
         )}

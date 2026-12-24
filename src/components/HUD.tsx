@@ -23,9 +23,7 @@ export function HUD() {
   const selectedGiftId = useGiftStore((s) => s.selectedGiftId);
   const stage = useGiftStore((s) => s.stage);
   const shakeProgress = useGiftStore((s) => s.shakeProgress);
-  const ribbonUntied = useGiftStore((s) => s.ribbonUntied);
   const tearRatio = useGiftStore((s) => s.tearRatio);
-  const lidOpened = useGiftStore((s) => s.lidOpened);
   const showFinale = useGiftStore((s) => s.showFinale);
   const hasSeenIntro = useGiftStore((s) => s.hasSeenIntro);
 
@@ -34,9 +32,6 @@ export function HUD() {
   const setStage = useGiftStore((s) => s.setStage);
   const addShakeEnergy = useGiftStore((s) => s.addShakeEnergy);
   const submitGuess = useGiftStore((s) => s.submitGuess);
-  const untieRibbon = useGiftStore((s) => s.untieRibbon);
-  const clearPaper = useGiftStore((s) => s.clearPaper);
-  const openLid = useGiftStore((s) => s.openLid);
   const openFinale = useGiftStore((s) => s.openFinale);
   const closeFinale = useGiftStore((s) => s.closeFinale);
   const dismissIntro = useGiftStore((s) => s.dismissIntro);
@@ -92,29 +87,6 @@ export function HUD() {
       setMotionAvailable(true);
     }
     setStage('shake');
-  };
-
-  const handleAssistUntie = () => {
-    if (ribbonUntied) return;
-    holidayAudio.playRibbonUntie();
-    untieRibbon();
-    window.setTimeout(() => setStage('unwrap_paper'), 660);
-  };
-
-  const handleAssistTear = () => {
-    holidayAudio.playPaperTear(1.3);
-    clearPaper();
-    window.setTimeout(() => setStage('open_lid'), 550);
-  };
-
-  const handleAssistOpenLid = () => {
-    if (lidOpened) return;
-    holidayAudio.playBoxOpen();
-    openLid();
-    window.setTimeout(() => {
-      holidayAudio.playMagicReveal();
-      setStage('reveal');
-    }, 950);
   };
 
   const handleBackToTree = () => {
@@ -290,9 +262,6 @@ export function HUD() {
           <p className="gesture-hint">
             <Hand size={14} /> Desliza sobre el moño dorado
           </p>
-          <button className="ghost-btn" onClick={handleAssistUntie}>
-            Desatar ahora
-          </button>
         </section>
       )}
 
@@ -307,9 +276,6 @@ export function HUD() {
           <p className="gesture-hint">
             <Hand size={14} /> Frota y rasga con el dedo sobre la caja ({Math.round(tearRatio * 100)}%)
           </p>
-          <button className="ghost-btn" onClick={handleAssistTear}>
-            Terminar de rasgar
-          </button>
         </section>
       )}
 
@@ -321,10 +287,6 @@ export function HUD() {
           <p className="gesture-hint">
             <Hand size={14} /> Levanta la tapa y mira tu regalo en 3D
           </p>
-          <button className="primary-btn" onClick={handleAssistOpenLid}>
-            <Gift size={16} />
-            <span>Abrir caja</span>
-          </button>
         </section>
       )}
 

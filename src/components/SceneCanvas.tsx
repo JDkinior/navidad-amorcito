@@ -295,8 +295,8 @@ function SceneContent({
         <EffectComposer multisampling={0}>
           <Bloom
             mipmapBlur
-            luminanceThreshold={0.88}
-            intensity={0.62}
+            luminanceThreshold={1.08}
+            intensity={0.58}
             levels={quality.bloomLevels}
             resolutionScale={quality.bloomScale}
           />
